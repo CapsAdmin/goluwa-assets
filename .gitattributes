@@ -1,0 +1,2 @@
+# the engine checks what it downloads against the hashes of git, which are those of the files as they are
+* -text
