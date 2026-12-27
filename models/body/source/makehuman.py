@@ -4,7 +4,8 @@
 
 Out of https://github.com/makehumancommunity/makehuman at a8bc2d54ff0ac92e78ff71431b1023eda42bf482:
 base.obj, default.mhskel, default_weights.mhw, caucasian-{male,female}-young.target and
-universal-{male,female}-young-{min,average,max}muscle-{min,average,max}weight.target
+universal-{male,female}-young-{min,average,max}muscle-{min,average,max}weight.target, and {name}-{decr,incr}.target for
+those of SLIDERS
 
 The file is a line of json and then a zlib stream with these arrays after each other, all little endian. The points are the
 vertices followed by the joints. An array of vectors has all x, then all y, then all z.
@@ -15,7 +16,9 @@ vertices followed by the joints. An array of vectors has all x, then all y, then
     counts      uint8, how many bones each vertex has
     bones       uint8, into the bones of the header
     weights     uint8, over 255
-    shapes      int16 for each shape in the header, times its scale: what it adds to each point of its body
+    shapes      for each shape in the header what it adds to the points that it moves: uint16 for each of those, the point as the
+                difference from the one before, and then their vectors, int16 times shape_scale
+A shape is of a body with a muscle and a weight, or of a slider, for all bodies, with the side of 0 it is on
 """
 import json
 import struct
@@ -25,6 +28,32 @@ import zlib
 GROUPS = ("body", "helper-l-eye", "helper-r-eye")
 BODIES = ("male", "female")
 AMOUNTS = ("min", "average", "max")
+# by the names they have in lua. The ones that only make something longer are of no use, as the bones stay where they are
+SLIDERS = {
+    "torso_neck": "measure-neck-circ",
+    "torso_shoulders": "measure-shoulder-dist",
+    "torso_v_shape": "torso-vshape",
+    "torso_back": "torso-muscle-dorsi",
+    "torso_chest": "measure-bust-circ",
+    "torso_pectorals": "torso-muscle-pectoral",
+    "torso_ribs": "measure-underbust-circ",
+    "torso_waist": "measure-waist-circ",
+    "torso_belly": "stomach-pregnant",
+    "torso_tone": "stomach-tone",
+    "torso_hips": "measure-hips-circ",
+    "torso_buttocks": "buttocks-volume",
+    "arms_upper": "measure-upperarm-circ",
+    "arms_wrists": "measure-wrist-circ",
+    "legs_thighs": "measure-thigh-circ",
+    "legs_knees": "measure-knee-circ",
+    "legs_calves": "measure-calf-circ",
+}
+# a big chest pushes out the back even more than the front, which has a slider of its own. So much of that is left behind z
+# BACK_FROM, and all of it in front of BACK_TO, in decimeters
+CALM_BACK, BACK_SHARE, BACK_FROM, BACK_TO = "torso_chest", 0.3, -0.3, 0.6
+# the joints that go with a slider. Wider shoulders take the arms with them, which the lua code moves back to the bones: the
+# shoulder and the hip stay behind, so that the limb is wider apart at its start and as before at the elbow or knee
+SLIDER_JOINTS = ("lowerarm", "wrist", "metacarpal", "finger", "lowerleg", "foot", "toe")
 POSITION_SCALE, SHAPE_SCALE = 0.0005, 0.001
 # around the tips of the chest, in decimeters
 TIP_FROM, TIP_TO, TIP_ROUNDS = 0.25, 0.5, 30
@@ -103,6 +132,12 @@ def pack_vectors(points, scale):
     return struct.pack("<%dh" % len(numbers), *numbers)
 
 
+def pack_shape(points):
+    """only the points that it moves, returns how many those are too"""
+    moved = [i for i, point in enumerate(points) if any(round(n / SHAPE_SCALE) for n in point)]
+    return len(moved), pack_differences(moved) + pack_vectors([points[i] for i in moved], SHAPE_SCALE)
+
+
 def pack_differences(numbers):
     last, out = 0, []
     for n in numbers:
@@ -169,21 +204,49 @@ data += [
     bytes(weight for list_ in weights for _, weight in list_),
 ]
 shapes = []
+
+
+def calm_back(target):
+    out = {}
+    for v, (x, y, z) in target.items():
+        t = max(0, min(1, (positions[v][2] - BACK_FROM) / (BACK_TO - BACK_FROM)))
+        out[v] = (x, y, z * (BACK_SHARE + (1 - BACK_SHARE) * t * t * (3 - 2 * t)))
+    return out
+
+
+def add_shape(name, info):
+    target = even_out(read_target(name))
+    slider = info.get("slider")
+    if slider == CALM_BACK:
+        target = calm_back(target)
+    points = to_points(lambda v: target.get(v, (0, 0, 0)))
+    if slider:
+        for i, joint in enumerate(joint_names):
+            if not joint.startswith(SLIDER_JOINTS):
+                points[len(vertex_ids) + i] = (0, 0, 0)
+    info["points"], packed = pack_shape(points)
+    data.append(packed)
+    shapes.append(info)
+
+
 for body in BODIES:
     for muscle in AMOUNTS:
         for weight in AMOUNTS:
-            target = even_out(read_target("universal-%s-young-%smuscle-%sweight" % (body, muscle, weight)))
-            data.append(pack_vectors(to_points(lambda v: target.get(v, (0, 0, 0))), SHAPE_SCALE))
-            shapes.append({"body": body, "muscle": muscle, "weight": weight, "scale": SHAPE_SCALE})
+            name = "universal-%s-young-%smuscle-%sweight" % (body, muscle, weight)
+            add_shape(name, {"body": body, "muscle": muscle, "weight": weight})
+for slider, name in SLIDERS.items():
+    add_shape(name + "-decr", {"slider": slider, "side": -1})
+    add_shape(name + "-incr", {"slider": slider, "side": 1})
 
 header = {
-    "version": 2,
+    "version": 3,
     "bodies": BODIES,
     "vertices": len(vertex_ids),
     "uvs": len(uv_ids),
     "faces": {name: len(groups[name]) for name in GROUPS},
     "influences": sum(len(list_) for list_ in weights),
     "position_scale": POSITION_SCALE,
+    "shape_scale": SHAPE_SCALE,
     "joints": joint_names,
     "bones": bones,
     "shapes": shapes,
