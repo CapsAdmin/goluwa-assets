@@ -17,10 +17,11 @@ SKINS = {
     "skin_female": ("middleage_lightskinned_female_diffuse", (0.6840, 0.4413, 0.3252)),
 }
 NORMAL = "Aksel_Skin_NRM"
-# x, y, width, height on the skin and x, y on the result, in pixels from the top left: a hand, a forearm and half of the neck, all of
-# the right side, which the left one mirrors. The same numbers are in lua/body/makehuman.lua (BARE)
+# x, y, width, height on the skin and x, y on the result, in pixels from the top left: a hand, a forearm, half of the neck, the
+# lower end of a leg and a foot, all of the right side, which the left one mirrors. The same numbers are in lua/body/makehuman.lua (BARE)
 SIZE = (1024, 512)
-BARE = ((728, 1632, 416, 416, 0, 0), (0, 248, 264, 272, 432, 0), (548, 36, 232, 280, 712, 0))
+BARE = ((728, 1632, 416, 416, 0, 0), (0, 248, 264, 272, 432, 0), (548, 36, 232, 280, 712, 0),
+    (246, 1606, 224, 172, 432, 296), (50, 1690, 256, 216, 664, 288))
 folder, out = sys.argv[1:3]
 
 
