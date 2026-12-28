@@ -6,7 +6,7 @@
 -- skins02: young_lightskinned_male_diffuse_Freckles.png, _Ginger.png and _GothMakeup.png, Aksel_Skin_NRM.png
 --
 -- textures/body/head_male.dds, head_female.dds: what is uneven in the color of young skin, 0.5 (linear) is as the skin is. Without
--- hair, lips and what is painted into the eyes
+-- hair, the color of the lips and what is painted between the lids
 -- textures/body/skin_young_male.dds, skin_young_female.dds: the same of what outfits leave bare of the rest of the body, laid out as
 -- by skins.py
 -- textures/body/skin_young_normal.dds: how that is bent
@@ -180,6 +180,26 @@ for body in pairs(young) do
 	end
 end
 
+-- the edge of the lids on the texture of the head: {off the middle of the face, down it}, as measured on the mesh. What is in it is
+-- painted eyeball
+local LIDS = {
+	{46.5, 410}, {45.5, 407}, {50.5, 402}, {59.5, 397}, {65.5, 395}, {71.5, 394}, {77.5, 395}, {85.5, 398},
+	{89.5, 401}, {89.5, 406}, {86.5, 412}, {80.5, 416}, {74.5, 417}, {62.5, 417}, {54.5, 415},
+}
+local lids = map(function(_, x, y)
+	local across, inside = math.abs(y - (HEIGHT - 1) / 2), false
+
+	for i, a in ipairs(LIDS) do
+		local b = LIDS[i % #LIDS + 1]
+
+		if (a[2] > x) ~= (b[2] > x) and across < (b[1] - a[1]) * (x - a[2]) / (b[2] - a[2]) + a[1] then
+			inside = not inside
+		end
+	end
+
+	return inside and 1 or 0
+end)
+
 local function widen(mask, size)
 	return get_mask(0.02, 0.3, blur(mask, size))
 end
@@ -215,15 +235,32 @@ local outside = map(function(_, x, y) return is_face(x, y) and 0 or 1 end)
 local heights = {}
 
 for body, skin in pairs(young) do
-	local mask = either(widen(hair["young" .. body], 22), widen(eyes, 9), widen(lips, 4), outside, map(function(_, x, y)
+	local mask = either(widen(hair["young" .. body], 22), widen(lids, 1), widen(lips, 4), outside, map(function(_, x, y)
 		-- the hairline, and what is painted at the outer corners of the eyes
-		local corner = 1 - smoothstep(16, 30, math.sqrt((x - 408) ^ 2 + (math.abs(y - MIDDLE) - 104) ^ 2))
+		local corner = body == "female" and
+			1 - smoothstep(7, 17, math.sqrt((x - 402) ^ 2 + ((math.abs(y - 685.5) - 101) / 1.5) ^ 2)) or
+			0
 		return max(1 - smoothstep(265, 330, x), corner)
 	end))
 	local out = {}
 
 	for channel = 1, 3 do
 		out[channel] = fill(skin[channel], mask)
+
+		do
+			-- the folds of the lips without their color, which is a setting. Nor the teeth, which are painted between them
+			local inside = blur(lips, 1)
+			local weight = blur(lips, 12)
+			local around = blur(map(function(i) return skin[channel][i] * lips[i] end), 12)
+
+			for i = 0, COUNT - 1 do
+				if inside[i] > 0.01 then
+					local fold = skin[channel][i] / max(around[i] / max(weight[i], 0.01), 0.01)
+					out[channel][i] = out[channel][i] * (1 + (max(min(fold, 1.12), 0.72) - 1) * inside[i])
+				end
+			end
+		end
+
 		local wide = blur(out[channel], 40)
 		-- the mean of the neck, where the head ends
 		local sum, count = 0, 0
@@ -262,7 +299,7 @@ for body, skin in pairs(young) do
 	end
 
 	local old, now = get_height("old"), get_height("young")
-	local covered = blur(either(widen(hair["old" .. body], 16), widen(eyes, 2), widen(lips, 3), widen(outside, 12)), 3)
+	local covered = blur(either(widen(hair["old" .. body], 16), widen(lids, 4), widen(lips, 3), widen(outside, 12)), 3)
 	heights[body] = map(function(i, x, y)
 		-- the holes of the nose
 		local nose = exp(-((x - 480) / 16) ^ 2 - ((math.abs(y - MIDDLE) - 14) / 22) ^ 2)
