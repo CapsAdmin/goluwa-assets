@@ -367,26 +367,44 @@ do
 		logn(name, " ", #data, " bytes")
 	end
 
+	local outlines, kept = read_image("young_lightskinned_male_diffuse")
+
 	for body in pairs(young) do
 		local pixels, image = read_image("young_lightskinned_" .. body .. "_diffuse")
 		write_body("skin_young_" .. body, "bc7", "srgb", {188, 188, 188, 255}, function(part, channel)
 			local size = image.width
 
 			-- on a map as large as that of the head, which all of them fit on
-			local value = map(function(_, column, row)
+			local function get_pixel(pixels, column, row)
 				local x = max(min(part[1] + min(column - MARGIN, part[3] + MARGIN), size - 1), 0)
 				local y = max(min(part[2] + min(row - MARGIN, part[4] + MARGIN), size - 1), 0)
-				return to_linear[pixels[((size - 1 - y) * size + x) * 4 + channel]]
+				return pixels + ((size - 1 - y) * size + x) * 4
+			end
+
+			-- what is between the parts is not skin: with it in the mean the skin next to it would be darker, as where the neck goes on as the
+			-- head. The photo of the man has one color there, and both have the same parts. The last pixels before it are not clean
+			local is_skin = blur(map(function(_, column, row)
+				local pixel = get_pixel(outlines, column, row)
+				return max(math.abs(pixel[0] - 237), math.abs(pixel[1] - 187), math.abs(pixel[2] - 152)) > 2 and 1 or 0
+			end), 5)
+
+			for i = 0, COUNT - 1 do
+				is_skin[i] = smoothstep(0.88, 1, is_skin[i])
+			end
+
+			local value = map(function(i, column, row)
+				return to_linear[get_pixel(pixels, column, row)[channel]] * is_skin[i]
 			end)
-			local wide = blur(value, 30)
+			local wide, weight = blur(value, 30), blur(is_skin, 30)
 			return function(column, row)
 				local i = (row + MARGIN) * WIDTH + column + MARGIN
-				local c = value[i] / wide[i] * 0.5
+				local c = (value[i] / max(wide[i] / max(weight[i], 1e-4), 1e-4) + 1 - is_skin[i]) * 0.5
 				return c <= 0.0031308 and c * 12.92 or 1.055 * c ^ (1 / 2.4) - 0.055
 			end
 		end)
 	end
 
+	assert(kept.width == 2048)
 	local pixels, image = read_image("Aksel_Skin_NRM")
 	write_body("skin_young_normal", "bc5", "normal", {128, 128, 255, 255}, function(part, channel, share)
 		return function(column, row)
