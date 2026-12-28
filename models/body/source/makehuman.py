@@ -1,11 +1,15 @@
-"""Packs the base mesh of MakeHuman (CC0) into models/body/makehuman.bin, which lua/body/makehuman.lua reads.
+"""Packs the base mesh of MakeHuman (CC0) into models/body/makehuman.bin, which lua/body/makehuman.lua reads, and what a face
+needs to move into models/body/makehuman_face.bin.
 
-    python3 makehuman.py <folder with the files below> ../makehuman.bin
+    python3 makehuman.py <folder with the files below> ../makehuman.bin ../makehuman_face.bin
 
 Out of https://github.com/makehumancommunity/makehuman at a8bc2d54ff0ac92e78ff71431b1023eda42bf482:
 base.obj, default.mhskel, default_weights.mhw, caucasian-{male,female}-young.target and
 universal-{male,female}-young-{min,average,max}muscle-{min,average,max}weight.target, and {name}-{decr,incr}.target for
-those of SLIDERS
+those of SLIDERS. Also {name}-{side}.target for those of
+FACE_SLIDERS, and {caucasian,african,asian}-{male,female}-{young,old}.target with
+universal-{male,female}-old-averagemuscle-{min,average,max}weight.target for AGE and ORIGINS. In a folder faceunits in it, the targets of the pack faceunits01 (CC0) of
+https://static.makehumancommunity.org/assets/assetpacks.html
 
 The file is a line of json and then a zlib stream with these arrays after each other, all little endian. The points are the
 vertices followed by the joints. An array of vectors has all x, then all y, then all z.
@@ -19,13 +23,28 @@ vertices followed by the joints. An array of vectors has all x, then all y, then
     shapes      for each shape in the header what it adds to the points that it moves: uint16 for each of those, the point as the
                 difference from the one before, and then their vectors, int16 times shape_scale
 A shape is of a body with a muscle and a weight, or of a slider, for all bodies, with the side of 0 it is on
+
+That of the face is the same kind of file, with the teeth and the tongue, which go with the head and have no weights:
+    positions   as above, of the vertices of the mouth, without joints
+    uvs, faces, face_uvs    as above, numbered from 0 in the mouth
+    shapes      what each shape of makehuman.bin adds to the mouth, in the same order
+    expressions what each of these adds at 1, by the names of ARKit. Here a point below body_vertices is the vertex of
+                makehuman.bin, and the others are those of the mouth after them. The eyes are left out, as they turn
+    faces       the shapes of the face in its header, numbered as expressions. They have a slider and the side of 0 it is on, and those that
+                are of a body, or of one with a weight, name that. The joints stay where they are
+lids in its header has two rings of vertices around each eye, as points: the edge that the lashes grow from, and the inner one that
+lies on the eye. Both start at the inner corner and go over the upper lid, and upper is how many are before the outer corner
 """
 import json
+import os
 import struct
 import sys
 import zlib
 
 GROUPS = ("body", "helper-l-eye", "helper-r-eye")
+MOUTH = ("helper-upper-teeth", "helper-lower-teeth", "helper-tongue")
+# two neighbours on each ring of the lids of the left eye, from which it is followed around. The right one is its mirror
+LID_RINGS = {"edge": (11480, 11479), "inner": (7762, 7763)}
 BODIES = ("male", "female")
 AMOUNTS = ("min", "average", "max")
 # by the names they have in lua. The ones that only make something longer are of no use, as the bones stay where they are
@@ -48,6 +67,127 @@ SLIDERS = {
     "legs_knees": "measure-knee-circ",
     "legs_calves": "measure-calf-circ",
 }
+# what the sliders of the face are called in lua, by the part of it they start with: the name there and what it has below and above 0,
+# nothing for one that only goes one way. {s} is the side, for the two that go together
+FACE_SLIDERS = """
+head_fat head-fat decr incr
+head_width head-scale-horiz decr incr
+head_height head-scale-vert decr incr
+head_depth head-scale-depth decr incr
+head_back head-back-scale-depth decr incr
+head_angle head-angle in out
+head_oval head - oval
+head_round head - round
+head_rectangular head - rectangular
+head_square head - square
+head_triangular head - triangular
+head_heart head - invertedtriangular
+head_diamond head - diamond
+head_double_chin neck-double decr incr
+forehead_height forehead-scale-vert decr incr
+forehead_forward forehead-trans backward forward
+forehead_bulge forehead-nubian decr incr
+forehead_temples forehead-temple decr incr
+brows_height eyebrows-trans down up
+brows_forward eyebrows-trans backward forward
+brows_angle eyebrows-angle down up
+eyes_size {s}-eye-scale decr incr
+eyes_apart {s}-eye-trans in out
+eyes_height {s}-eye-trans down up
+eyes_open_inner {s}-eye-height1 decr incr
+eyes_open {s}-eye-height2 decr incr
+eyes_open_outer {s}-eye-height3 decr incr
+eyes_inner_corner {s}-eye-corner1 down up
+eyes_outer_corner {s}-eye-corner2 down up
+eyes_inner_width {s}-eye-push1 in out
+eyes_outer_width {s}-eye-push2 in out
+eyes_epicanthus {s}-eye-epicanthus in out
+eyes_fold {s}-eye-eyefold concave convex
+eyes_fold_height {s}-eye-eyefold down up
+eyes_fold_angle {s}-eye-eyefold-angle down up
+eyes_bags {s}-eye-bag decr incr
+eyes_bags_depth {s}-eye-bag in out
+eyes_bags_height {s}-eye-bag-height decr incr
+nose_length nose-scale-vert decr incr
+nose_width nose-scale-horiz decr incr
+nose_depth nose-scale-depth decr incr
+nose_height nose-trans down up
+nose_forward nose-trans backward forward
+nose_size nose-volume decr incr
+nose_bridge_width nose-width1 decr incr
+nose_middle_width nose-width2 decr incr
+nose_lower_width nose-width3 decr incr
+nose_tip_width nose-point-width decr incr
+nose_tip_height nose-point down up
+nose_base nose-base down up
+nose_curve nose-curve concave convex
+nose_hump nose-hump decr incr
+nose_greek nose-greek decr incr
+nose_compression nose-compression compress uncompress
+nose_nostrils_width nose-nostrils-width decr incr
+nose_nostrils_angle nose-nostrils-angle down up
+nose_flaring nose-flaring decr incr
+nose_septum nose-septumangle decr incr
+mouth_width mouth-scale-horiz decr incr
+mouth_thickness mouth-scale-vert decr incr
+mouth_depth mouth-scale-depth decr incr
+mouth_height mouth-trans down up
+mouth_forward mouth-trans backward forward
+mouth_corners mouth-angles down up
+mouth_upper_height mouth-upperlip-height decr incr
+mouth_upper_width mouth-upperlip-width decr incr
+mouth_upper_volume mouth-upperlip-volume decr incr
+mouth_upper_middle mouth-upperlip-middle down up
+mouth_upper_ends mouth-upperlip-ext down up
+mouth_lower_height mouth-lowerlip-height decr incr
+mouth_lower_width mouth-lowerlip-width decr incr
+mouth_lower_volume mouth-lowerlip-volume decr incr
+mouth_lower_middle mouth-lowerlip-middle down up
+mouth_lower_ends mouth-lowerlip-ext down up
+mouth_bow mouth-cupidsbow decr incr
+mouth_bow_width mouth-cupidsbow-width decr incr
+mouth_philtrum mouth-philtrum-volume decr incr
+mouth_dimples mouth-dimples in out
+mouth_laugh_lines mouth-laugh-lines in out
+chin_height chin-height decr incr
+chin_width chin-width decr incr
+chin_forward chin-prominent decr incr
+chin_cleft chin-cleft decr incr
+chin_jaw_width chin-bones decr incr
+chin_jaw_drop chin-jaw-drop decr incr
+chin_underbite chin-prognathism decr incr
+chin_triangle chin - triangle
+cheeks_volume {s}-cheek-volume decr incr
+cheeks_bones {s}-cheek-bones decr incr
+cheeks_inner {s}-cheek-inner decr incr
+cheeks_height {s}-cheek-trans down up
+ears_size {s}-ear-scale decr incr
+ears_height {s}-ear-scale-vert decr incr
+ears_depth {s}-ear-scale-depth decr incr
+ears_up {s}-ear-trans down up
+ears_forward {s}-ear-trans backward forward
+ears_angle {s}-ear-rot backward forward
+ears_wing {s}-ear-wing decr incr
+ears_flap {s}-ear-flap decr incr
+ears_lobe {s}-ear-lobe decr incr
+ears_pointed {s}-ear-shape triangle pointed
+ears_round {s}-ear-shape square round
+uneven_nose nose-trans in out
+uneven_mouth mouth-trans in out
+""" + "".join(
+    "uneven_%s_%d asym-%s-%d l r\n" % (ours, i, name, i)
+    for ours, name, count in (
+        ("brows", "brown", 2), ("cheeks", "cheek", 2), ("ears", "ear", 4), ("eyes", "eye", 8), ("jaw", "jaw", 3),
+        ("mouth", "mouth", 2), ("nose", "nose", 4), ("temples", "temple", 2), ("skull", "top", 2),
+    )
+    for i in range(1, count + 1)
+)
+# nothing below this height is moved by those, in decimeters
+FACE_LOWEST = 4
+AGE, ORIGINS = "age", ("african", "asian")
+# the shapes of the last two are of a whole body, and only what goes with the head is taken. It is evened out this often down the neck
+HEAD_BONES = ("head", "jaw", "eye", "tongue", "levator", "oculi", "oris", "risorius", "special", "temporalis", "orbicularis")
+HEAD_ROUNDS = 40
 # a big chest pushes out the back even more than the front, which has a slider of its own. So much of that is left behind z
 # BACK_FROM, and all of it in front of BACK_TO, in decimeters
 CALM_BACK, BACK_SHARE, BACK_FROM, BACK_TO = "torso_chest", 0.3, -0.3, 0.6
@@ -58,7 +198,7 @@ POSITION_SCALE, SHAPE_SCALE = 0.0005, 0.001
 # around the tips of the chest, in decimeters
 TIP_FROM, TIP_TO, TIP_ROUNDS = 0.25, 0.5, 30
 
-folder, out_path = sys.argv[1], sys.argv[2]
+folder, out_path, face_path = sys.argv[1:4]
 
 
 def read(name):
@@ -75,7 +215,7 @@ def read_target(name):
     return out
 
 
-positions, uvs, groups, group = [], [], {name: [] for name in GROUPS}, None
+positions, uvs, groups, group = [], [], {name: [] for name in GROUPS + MOUTH}, None
 for line in read("base.obj").splitlines():
     kind, _, rest = line.partition(" ")
     if kind == "v":
@@ -89,12 +229,20 @@ for line in read("base.obj").splitlines():
         assert len(corners) == 4
         groups[group].append([(int(v) - 1, int(t) - 1) for v, t in corners])
 
-vertex_ids, uv_ids, faces, face_uvs = {}, {}, [], []
-for name in GROUPS:
-    for face in groups[name]:
-        for v, t in face:
-            faces.append(vertex_ids.setdefault(v, len(vertex_ids)))
-            face_uvs.append(uv_ids.setdefault(t, len(uv_ids)))
+
+def number(names):
+    """the vertices and uvs of some groups as they are numbered in a file, and the faces with those"""
+    vertex_ids, uv_ids, faces, face_uvs = {}, {}, [], []
+    for name in names:
+        for face in groups[name]:
+            for v, t in face:
+                faces.append(vertex_ids.setdefault(v, len(vertex_ids)))
+                face_uvs.append(uv_ids.setdefault(t, len(uv_ids)))
+    return vertex_ids, uv_ids, faces, face_uvs
+
+
+vertex_ids, uv_ids, faces, face_uvs = number(GROUPS)
+mouth_ids, mouth_uv_ids, mouth_faces, mouth_face_uvs = number(MOUTH)
 
 skeleton = json.loads(read("default.mhskel"))
 joints = {}
@@ -136,6 +284,21 @@ def pack_shape(points):
     """only the points that it moves, returns how many those are too"""
     moved = [i for i, point in enumerate(points) if any(round(n / SHAPE_SCALE) for n in point)]
     return len(moved), pack_differences(moved) + pack_vectors([points[i] for i in moved], SHAPE_SCALE)
+
+
+def pack_uvs(uv_ids):
+    return struct.pack(
+        "<%dH" % (len(uv_ids) * 2),
+        *[round(min(max(uvs[t][axis], 0), 1) * 65535) for axis in range(2) for t in uv_ids],
+    )
+
+
+def write(path, header, data):
+    data = b"".join(data)
+    packed = zlib.compress(data, 9)
+    with open(path, "wb") as file:
+        file.write(json.dumps(header, separators=(",", ":")).encode() + b"\n" + packed)
+    print(path, len(data), "bytes", len(packed), "packed")
 
 
 def pack_differences(numbers):
@@ -188,15 +351,14 @@ def add(a, b):
 
 tips = get_tips()
 data = []
+mouth_positions, mouth_shapes, mouth_counts = [], [], []
 for body in BODIES:
     target = read_target("caucasian-%s-young" % body)
     points = even_out({v: add(position, target.get(v, (0, 0, 0))) for v, position in enumerate(positions)})
     data.append(pack_vectors(to_points(points.__getitem__), POSITION_SCALE))
+    mouth_positions.append(pack_vectors([points[v] for v in mouth_ids], POSITION_SCALE))
 data += [
-    struct.pack(
-        "<%dH" % (len(uv_ids) * 2),
-        *[round(min(max(uvs[t][axis], 0), 1) * 65535) for axis in range(2) for t in uv_ids],
-    ),
+    pack_uvs(uv_ids),
     pack_differences(faces),
     pack_differences(face_uvs),
     bytes(len(list_) for list_ in weights),
@@ -227,6 +389,9 @@ def add_shape(name, info):
     info["points"], packed = pack_shape(points)
     data.append(packed)
     shapes.append(info)
+    count, packed = pack_shape([target.get(v, (0, 0, 0)) for v in mouth_ids])
+    mouth_counts.append(count)
+    mouth_shapes.append(packed)
 
 
 for body in BODIES:
@@ -251,8 +416,151 @@ header = {
     "bones": bones,
     "shapes": shapes,
 }
-data = b"".join(data)
-packed = zlib.compress(data, 9)
-with open(out_path, "wb") as file:
-    file.write(json.dumps(header, separators=(",", ":")).encode() + b"\n" + packed)
-print(header["vertices"], "vertices", len(data), "bytes", len(packed), "packed", "unweighted", sum(not w for w in weights))
+print(len(vertex_ids), "vertices, unweighted", sum(not w for w in weights))
+write(out_path, header, data)
+
+
+def get_ring(first, second):
+    """the vertices of the body around an eye: from one to the next across each vertex, where four faces meet"""
+    ring = [first, second]
+    while True:
+        last, here = ring[-2:]
+        beside = {v for face in faces_of[here] if last in face for v in face}
+        (after,) = neighbours[here] - beside
+        if after == first:
+            return ring
+        ring.append(after)
+        assert len(ring) < 100
+
+
+def get_lids(ring):
+    """from the inner corner over the upper lid, and how many there are before the outer corner"""
+    inner = min(range(len(ring)), key=lambda i: abs(positions[ring[i]][0]))
+    ring = ring[inner:] + ring[:inner]
+    outer = max(range(len(ring)), key=lambda i: abs(positions[ring[i]][0]))
+    over, under = ring[1:outer], ring[outer + 1 :]
+    if sum(positions[v][1] for v in over) / len(over) < sum(positions[v][1] for v in under) / len(under):
+        ring, outer = ring[:1] + ring[:0:-1], len(ring) - outer
+    return {"points": [vertex_ids[v] for v in ring], "upper": outer}
+
+
+faces_of = {}
+for face in groups["body"]:
+    around = {v for v, _ in face}
+    for v in around:
+        faces_of.setdefault(v, []).append(around)
+at = {tuple(round(n, 3) for n in positions[v]): v for v in faces_of}
+lids = {"left": {}, "right": {}}
+for name, start in LID_RINGS.items():
+    ring = get_ring(*start)
+    lids["left"][name] = get_lids(ring)
+    lids["right"][name] = get_lids([at[tuple(round(n, 3) for n in (-positions[v][0], *positions[v][1:]))] for v in ring])
+
+def subtract(a, b):
+    return {v: [x - y for x, y in zip(a.get(v, (0, 0, 0)), b.get(v, (0, 0, 0)))] for v in a.keys() | b.keys()}
+
+
+def get_head_shares():
+    """how much of each vertex belongs to the head, evened out down the neck"""
+    share = {}
+    for name, pairs in json.loads(read("default_weights.mhw"))["weights"].items():
+        if name.startswith(HEAD_BONES):
+            for v, weight in pairs:
+                share[v] = share.get(v, 0) + weight
+    share = {v: min(share.get(v, 0), 1) for v in range(len(positions))}
+    core = {v for v, s in share.items() if s > 0.999}
+    for _ in range(HEAD_ROUNDS):
+        share.update({
+            v: sum(share[n] for n in around) / len(around)
+            for v, around in neighbours.items() if v not in core
+        })
+    return share
+
+
+head_shares = get_head_shares()
+# what is in the head goes with it as a whole
+for name in ("helper-l-eye", "helper-r-eye") + MOUTH:
+    for face in groups[name]:
+        for v, _ in face:
+            head_shares[v] = 1
+HEAD_JOINT = skeleton["joints"][skeleton["bones"]["head"]["head"]]
+
+
+def keep_head(target):
+    """only the head, which stays where it is on the neck"""
+    moved = [sum(column) / len(HEAD_JOINT) for column in zip(*[target.get(v, (0, 0, 0)) for v in HEAD_JOINT])]
+    zero = (0, 0, 0)
+    return {
+        v: [(a - b) * share for a, b in zip(target.get(v, zero), moved)]
+        for v, share in head_shares.items() if share > 0.001
+    }
+
+
+faces_info, face_data = [], []
+
+
+def add_face(target, info):
+    points = [target.get(v, (0, 0, 0)) for ids in (vertex_ids, mouth_ids) for v in ids]
+    info["points"], packed = pack_shape(points)
+    assert info["points"], info
+    faces_info.append(info)
+    face_data.append(packed)
+
+
+for line in FACE_SLIDERS.strip().splitlines():
+    slider, name, low, high = line.split()
+    for side, end in ((-1, low), (1, high)):
+        if end != "-":
+            target = {}
+            for s in "lr" if "{s}" in name else " ":
+                target.update(read_target(name.format(s=s) + "-" + end))
+            # some of those of makehuman have a stray vertex elsewhere on the body
+            target = {v: way for v, way in target.items() if positions[v][1] > FACE_LOWEST}
+            add_face(target, {"slider": slider, "side": side})
+for body in BODIES:
+    young = read_target("caucasian-%s-young" % body)
+    for origin in ORIGINS:
+        target = subtract(read_target("%s-%s-young" % (origin, body)), young)
+        add_face(keep_head(target), {"slider": origin, "side": 1, "body": body})
+    grown = subtract(read_target("caucasian-%s-old" % body), young)
+    for weight in AMOUNTS:
+        end = "averagemuscle-%sweight" % weight
+        more = subtract(read_target("universal-%s-old-%s" % (body, end)), read_target("universal-%s-young-%s" % (body, end)))
+        target = {v: add(grown.get(v, (0, 0, 0)), more.get(v, (0, 0, 0))) for v in grown.keys() | more.keys()}
+        add_face(keep_head(target), {"slider": AGE, "side": 1, "body": body, "weight": weight})
+print(len(faces_info), "shapes of the face,", sum(info["points"] for info in faces_info), "points")
+
+eyes = {v for name in ("helper-l-eye", "helper-r-eye") for face in groups[name] for v, _ in face}
+expressions, expression_data = [], []
+for file_name in sorted(os.listdir(folder + "/faceunits")):
+    name, extension = os.path.splitext(file_name)
+    if extension != ".target":
+        continue
+    target = read_target("faceunits/" + name)
+    points = [target.get(v, (0, 0, 0)) if v not in eyes else (0, 0, 0) for ids in (vertex_ids, mouth_ids) for v in ids]
+    count, packed = pack_shape(points)
+    expressions.append({"name": name, "points": count})
+    expression_data.append(packed)
+
+write(
+    face_path,
+    {
+        "version": 2,
+        "bodies": BODIES,
+        "body_vertices": len(vertex_ids),
+        "vertices": len(mouth_ids),
+        "uvs": len(mouth_uv_ids),
+        "parts": [{"name": name[len("helper-") :].replace("-", "_"), "faces": len(groups[name])} for name in MOUTH],
+        "position_scale": POSITION_SCALE,
+        "shape_scale": SHAPE_SCALE,
+        "shapes": mouth_counts,
+        "expressions": expressions,
+        "faces": faces_info,
+        "lids": lids,
+    },
+    mouth_positions
+    + [pack_uvs(mouth_uv_ids), pack_differences(mouth_faces), pack_differences(mouth_face_uvs)]
+    + mouth_shapes
+    + expression_data
+    + face_data,
+)
