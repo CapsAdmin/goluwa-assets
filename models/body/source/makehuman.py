@@ -31,11 +31,14 @@ That of the face is the same kind of file, with the teeth and the tongue, which 
     expressions what each of these adds at 1, by the names of ARKit. Here a point below body_vertices is the vertex of
                 makehuman.bin, and the others are those of the mouth after them. The eyes are left out, as they turn
     faces       the shapes of the face in its header, numbered as expressions. They have a slider and the side of 0 it is on, and those that
-                are of a body, or of one with a weight, name that. The joints stay where they are
+                are of a body, or of one with a weight, name that. One with a second slider is there as much as both, multiplied: what
+                being old changes more on one from there. The joints stay where they are
 lids in its header has two rings of vertices around each eye, as points: the edge that the lashes grow from, and the inner one that
-lies on the eye. Both start at the inner corner and go over the upper lid, and upper is how many are before the outer corner
+lies on the eye. Both start at the inner corner and go over the upper lid, and upper is how many are before the outer corner.
+iris in it has the points around the iris of each eye, as the eyes of some bodies do not look straight ahead, and their lids are for that
 """
 import json
+import math
 import os
 import struct
 import sys
@@ -45,6 +48,8 @@ GROUPS = ("body", "helper-l-eye", "helper-r-eye")
 MOUTH = ("helper-upper-teeth", "helper-lower-teeth", "helper-tongue")
 # two neighbours on each ring of the lids of the left eye, from which it is followed around. The right one is its mirror
 LID_RINGS = {"edge": (11480, 11479), "inner": (7762, 7763)}
+# how far those around the iris are from the middle of the front of the eye, in degrees
+IRIS_FROM, IRIS_TO = 15, 30
 BODIES = ("male", "female")
 AMOUNTS = ("min", "average", "max")
 # by the names they have in lua. The ones that only make something longer are of no use, as the bones stay where they are
@@ -456,6 +461,23 @@ for name, start in LID_RINGS.items():
     lids["left"][name] = get_lids(ring)
     lids["right"][name] = get_lids([at[tuple(round(n, 3) for n in (-positions[v][0], *positions[v][1:]))] for v in ring])
 
+
+def get_iris(group):
+    """the vertices around the iris of an eye, by where they are on the base mesh, whose eyes look straight ahead"""
+    own = sorted({v for face in groups[group] for v, _ in face})
+    middle = [(min(column) + max(column)) / 2 for column in zip(*(positions[v][:3] for v in own))]
+    ring = []
+    for v in own:
+        x, y, z = (a - b for a, b in zip(positions[v], middle))
+        if IRIS_FROM < math.degrees(math.atan2(math.hypot(x, y), z)) < IRIS_TO:
+            ring.append(vertex_ids[v])
+    assert len(ring) >= 8
+    return ring
+
+
+iris = {"left": get_iris("helper-l-eye"), "right": get_iris("helper-r-eye")}
+
+
 def subtract(a, b):
     return {v: [x - y for x, y in zip(a.get(v, (0, 0, 0)), b.get(v, (0, 0, 0)))] for v in a.keys() | b.keys()}
 
@@ -478,17 +500,19 @@ def get_head_shares():
 
 
 head_shares = get_head_shares()
+# what is only of the head, without the neck
+HEAD_CORE = [v for v, share in head_shares.items() if share > 0.999 and v in neighbours]
 # what is in the head goes with it as a whole
 for name in ("helper-l-eye", "helper-r-eye") + MOUTH:
     for face in groups[name]:
         for v, _ in face:
             head_shares[v] = 1
-HEAD_JOINT = skeleton["joints"][skeleton["bones"]["head"]["head"]]
 
 
 def keep_head(target):
-    """only the head, which stays where it is on the neck"""
-    moved = [sum(column) / len(HEAD_JOINT) for column in zip(*[target.get(v, (0, 0, 0)) for v in HEAD_JOINT])]
+    """only the head, which stays where it is as a whole. Its joint is no measure of that: the neck of an old body goes down and
+    forward with it, away from the head"""
+    moved = [sum(column) / len(HEAD_CORE) for column in zip(*[target.get(v, (0, 0, 0)) for v in HEAD_CORE])]
     zero = (0, 0, 0)
     return {
         v: [(a - b) * share for a, b in zip(target.get(v, zero), moved)]
@@ -523,6 +547,10 @@ for body in BODIES:
         target = subtract(read_target("%s-%s-young" % (origin, body)), young)
         add_face(keep_head(target), {"slider": origin, "side": 1, "body": body})
     grown = subtract(read_target("caucasian-%s-old" % body), young)
+    for origin in ORIGINS:
+        # makehuman has these for old ones from everywhere, which are not the sum of the two
+        own = subtract(read_target("%s-%s-old" % (origin, body)), read_target("%s-%s-young" % (origin, body)))
+        add_face(keep_head(subtract(own, grown)), {"slider": origin, "second": AGE, "side": 1, "body": body})
     for weight in AMOUNTS:
         end = "averagemuscle-%sweight" % weight
         more = subtract(read_target("universal-%s-old-%s" % (body, end)), read_target("universal-%s-young-%s" % (body, end)))
@@ -545,7 +573,7 @@ for file_name in sorted(os.listdir(folder + "/faceunits")):
 write(
     face_path,
     {
-        "version": 2,
+        "version": 3,
         "bodies": BODIES,
         "body_vertices": len(vertex_ids),
         "vertices": len(mouth_ids),
@@ -557,6 +585,7 @@ write(
         "expressions": expressions,
         "faces": faces_info,
         "lids": lids,
+        "iris": iris,
     },
     mouth_positions
     + [pack_uvs(mouth_uv_ids), pack_differences(mouth_faces), pack_differences(mouth_face_uvs)]
