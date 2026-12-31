@@ -1,4 +1,4 @@
--- the parts of head_folds.ts that need the engine: writes the head of makehuman as head.txt into the folder FOLDS, with the place of each vertex on
+-- the parts of head_folds.ts that need the engine: writes the head of MakeHuman, which the game had until December 2026 (lua/body/makehuman.lua), as head.txt into the folder FOLDS, with the place of each vertex on
 -- its texture in pixels, and the textures out of the pixels that head_folds.ts left there
 local ffi = require("ffi")
 local fs = import("goluwa/filesystem/fs.lua")

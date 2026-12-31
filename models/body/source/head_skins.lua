@@ -1,4 +1,4 @@
--- splits skins for MakeHuman (CC0) into the layers that lua/body/head_skin.lua makes the skin of a head out of:
+-- splits skins for MakeHuman (CC0) into the layers that lua/gnm/skin.lua makes the skin of a head out of:
 -- FACES=<folder with the files below> luajit glw --3d --background --exit-on-error --no-audio lua addons/goluwa-assets/models/body/source/head_skins.lua
 --
 -- Out of the asset packs at https://static.makehumancommunity.org/assets/assetpacks.html

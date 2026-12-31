@@ -18,7 +18,7 @@ SKINS = {
 }
 NORMAL = "Aksel_Skin_NRM"
 # x, y, width, height on the skin and x, y on the result, in pixels from the top left: a hand, a forearm, half of the neck, the
-# lower end of a leg and a foot, all of the right side, which the left one mirrors. The same numbers are in lua/body/makehuman.lua (BARE)
+# lower end of a leg and a foot, all of the right side, which the left one mirrors. The bodies that this was made for were in lua/body/makehuman.lua until December 2026
 SIZE = (1024, 512)
 BARE = ((728, 1632, 416, 416, 0, 0), (0, 248, 264, 272, 432, 0), (548, 36, 232, 280, 712, 0),
     (246, 1606, 224, 172, 432, 296), (50, 1690, 256, 216, 664, 288))

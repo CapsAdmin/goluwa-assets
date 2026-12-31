@@ -1,4 +1,4 @@
--- makes the files of models/hair out of the cards of the hair of a collada model (strips.Convert in addons/game/lua/hair/strips.lua), run in the
+-- makes the files of models/hair out of the cards of the hair of a collada model (strips.Convert in addons/gnm_head/lua/hair/strips.lua), run in the
 -- folder of the engine:
 --   luajit glw --3d --background lua ./addons/goluwa-assets/models/hair/source/hair.lua
 local hair = import("lua/hair/hair.lua")
